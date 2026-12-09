@@ -7,124 +7,104 @@
 # ==========================================
 
 # Versão apresentada no cabeçalho do programa.
-VERSION="1.1" # Valor mostrado pelo cabeçalho.
+APPVERSION="1.2"
 # Caminho do ficheiro onde são guardadas as operações.
-LOG="$HOME/autoupdate.log" # Guarda o registo na pasta pessoal do utilizador.
+LOG="${HOME:-/tmp}/autoupdate.log"
 
 # Códigos ANSI usados para colorir as mensagens no terminal.
-GREEN='\033[0;32m' # Define a cor verde.
-RED='\033[0;31m' # Define a cor vermelha.
-YELLOW='\033[1;33m' # Define a cor amarela.
-BLUE='\033[0;34m' # Define a cor azul.
-NC='\033[0m' # Repõe a cor normal do terminal.
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+set -o pipefail
 
 # Impede a execução como root; os comandos administrativos usam sudo.
-if [[ $EUID -eq 0 ]]; then # Verifica se o utilizador efetivo é root.
-    echo "Não executes esta aplicação como root." # Explica por que a execução será interrompida.
-    exit 1 # Termina com estado de erro.
+if [[ $EUID -eq 0 ]]; then
+    echo "Não executes esta aplicação como root."
+    exit 1
+fi
+
+if ! command -v sudo >/dev/null 2>&1; then
+    echo "O comando sudo não está disponível neste sistema."
+    exit 1
 fi
 
 # Acrescenta uma mensagem com data e hora ao log e também a mostra no terminal.
-log() { # Define a função comum de registo de mensagens.
-    echo "[$(date '+%d/%m/%Y %H:%M:%S')] $1" \
-    | tee -a "$LOG"
+log() {
+    printf '[%s] %s\n' "$(date '+%d/%m/%Y %H:%M:%S')" "$1" | tee -a "$LOG"
 }
 
 # Limpa o terminal e apresenta o título e a versão da aplicação.
-header() { # Define a função que redesenha o cabeçalho.
-    clear # Limpa o terminal.
-    echo "======================================" # Desenha a margem superior.
-    echo "       AUTOUPDATE MANAGER v$VERSION" # Mostra o nome e a versão.
-    echo "======================================" # Desenha a margem inferior.
-    echo # Acrescenta uma linha em branco.
+header() {
+    clear
+    echo  "======================================"
+    echo  "   AUTOUPDATE MANAGER v$APPVERSION"
+    if [[ -n ${DISTRO_VERSION:-} ]]; then
+     echo "  $DISTRO_NAME v$DISTRO_VERSION"
+    else
+     echo "  $DISTRO_NAME"
+    fi
+    echo  "======================================"
+    echo
 }
 
 # Identifica a distribuição pelo /etc/os-release e o gestor de pacotes utilizado.
-detect_system() { # Define a função que identifica a distribuição e o gestor de pacotes.
-    # Variáveis temporárias usadas para guardar os dados da distribuição.
-    local os_name="" os_id="" os_like="" # Cria variáveis locais para os dados do sistema.
+detect_system() {
+    local os_name="Desconhecida" os_id="" os_like="" os_version=""
 
-    # Consulta o ficheiro padrão de identificação do sistema operativo.
-    if [[ -r /etc/os-release ]]; then # Verifica se os dados da distribuição podem ser lidos.
+    if [[ -r /etc/os-release ]]; then
         # shellcheck disable=SC1091
-        . /etc/os-release # Carrega as variáveis definidas pelo sistema operativo.
-        os_name="${PRETTY_NAME:-${NAME:-Desconhecida}}" # Obtém o nome legível ou usa um valor alternativo.
-        os_id="${ID:-}" # Obtém o identificador curto da distribuição.
-        os_like="${ID_LIKE:-}" # Obtém identificadores de distribuições compatíveis.
+        source /etc/os-release
+        os_name="${PRETTY_NAME:-${NAME:-Desconhecida}}"
+        os_id="${ID:-}"
+        os_like="${ID_LIKE:-}"
+        os_version="${VERSION_ID:-}"
+    fi
+
+    DISTRO_NAME="$os_name"
+    DISTRO_VERSION="$os_version"
+
+    if command -v rpm-ostree >/dev/null 2>&1; then
+        SYSTEM="ostree"
     else
-        os_name="Desconhecida" # Define um nome alternativo se não houver ficheiro de identificação.
+        case "${os_id}|${os_like}" in
+            *fedora*|*rhel*|*centos*|*rocky*|*almalinux*|*oracle*)
+                if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+                    SYSTEM="fedora"
+                elif command -v yum >/dev/null 2>&1; then
+                    SYSTEM="yum"
+                else
+                    SYSTEM="unknown"
+                fi
+                ;;
+            *debian*|*ubuntu*|*linuxmint*|*pop*|*kali*) SYSTEM="debian" ;;
+            *arch*|*manjaro*|*endeavouros*|*artix*) SYSTEM="arch" ;;
+            *opensuse*|*suse*|*sles*) SYSTEM="opensuse" ;;
+            *alpine*) SYSTEM="alpine" ;;
+            *void*) SYSTEM="void" ;;
+            *gentoo*) SYSTEM="gentoo" ;;
+            *mageia*) SYSTEM="mageia" ;;
+            *solus*) SYSTEM="solus" ;;
+            *)
+                if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then SYSTEM="fedora"
+                elif command -v yum >/dev/null 2>&1; then SYSTEM="yum"
+                elif command -v apt >/dev/null 2>&1; then SYSTEM="debian"
+                elif command -v pacman >/dev/null 2>&1; then SYSTEM="arch"
+                elif command -v zypper >/dev/null 2>&1; then SYSTEM="opensuse"
+                elif command -v apk >/dev/null 2>&1; then SYSTEM="alpine"
+                elif command -v xbps-install >/dev/null 2>&1; then SYSTEM="void"
+                elif command -v emerge >/dev/null 2>&1; then SYSTEM="gentoo"
+                elif command -v urpmi >/dev/null 2>&1; then SYSTEM="mageia"
+                elif command -v eopkg >/dev/null 2>&1; then SYSTEM="solus"
+                else SYSTEM="unknown"
+                fi
+                ;;
+        esac
     fi
 
-    # Guarda o nome legível da distribuição para utilização posterior.
-    DISTRO_NAME="$os_name" # Guarda o nome para o registo e outras mensagens.
-
-    # Verifica primeiro sistemas baseados em rpm-ostree.
-    if command -v rpm-ostree >/dev/null 2>&1; then # Verifica se existe o gestor rpm-ostree.
-        SYSTEM="ostree" # Seleciona o modo de atualização para sistemas imutáveis.
-
-    # Identifica o tipo de sistema pelas informações de ID e distribuições relacionadas.
-    case "$os_id|$os_like" in # Compara os identificadores com as famílias suportadas.
-        *fedora*|*rhel*|*centos*|*rocky*|*almalinux*|*oracle*)
-            # Preferência por DNF5 ou DNF, conforme a disponibilidade.
-            if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then # Procura DNF moderno.
-                SYSTEM="fedora" # Define o tipo Fedora quando DNF está disponível.
-            elif command -v yum >/dev/null 2>&1; then # Caso contrário, procura YUM.
-                SYSTEM="yum" # Define o tipo YUM.
-            fi
-            ;;
-        *debian*|*ubuntu*|*linuxmint*|*pop*|*kali*)
-            SYSTEM="debian" # Seleciona os comandos da família Debian.
-            ;;
-        *arch*|*manjaro*|*endeavouros*|*artix*)
-            SYSTEM="arch" # Seleciona os comandos da família Arch.
-            ;;
-        *opensuse*|*suse*|*sles*)
-            SYSTEM="opensuse" # Seleciona os comandos da família SUSE.
-            ;;
-        *alpine*)
-            SYSTEM="alpine" # Seleciona os comandos de Alpine.
-            ;;
-        *void*)
-            SYSTEM="void" # Seleciona os comandos de Void.
-            ;;
-        *gentoo*)
-            SYSTEM="gentoo" # Seleciona os comandos de Gentoo.
-            ;;
-        *mageia*)
-            SYSTEM="mageia" # Seleciona os comandos de Mageia.
-            ;;
-        *solus*)
-            SYSTEM="solus" # Seleciona os comandos de Solus.
-            ;;
-        *)
-            if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then # Procura DNF como alternativa ao ID.
-                SYSTEM="fedora" # Assume o fluxo Fedora.
-            elif command -v yum >/dev/null 2>&1; then # Procura YUM.
-                SYSTEM="yum" # Assume o fluxo YUM.
-            elif command -v apt >/dev/null 2>&1; then # Procura APT.
-                SYSTEM="debian" # Assume o fluxo Debian.
-            elif command -v pacman >/dev/null 2>&1; then # Procura pacman.
-                SYSTEM="arch" # Assume o fluxo Arch.
-            elif command -v zypper >/dev/null 2>&1; then # Procura zypper.
-                SYSTEM="opensuse" # Assume o fluxo openSUSE.
-            elif command -v apk >/dev/null 2>&1; then # Procura apk.
-                SYSTEM="alpine" # Assume o fluxo Alpine.
-            elif command -v xbps-install >/dev/null 2>&1; then # Procura o instalador XBPS.
-                SYSTEM="void" # Assume o fluxo Void.
-            elif command -v emerge >/dev/null 2>&1; then # Procura emerge.
-                SYSTEM="gentoo" # Assume o fluxo Gentoo.
-            elif command -v urpmi >/dev/null 2>&1; then # Procura urpmi.
-                SYSTEM="mageia" # Assume o fluxo Mageia.
-            elif command -v eopkg >/dev/null 2>&1; then # Procura eopkg.
-                SYSTEM="solus" # Assume o fluxo Solus.
-            else
-                SYSTEM="unknown" # Marca o sistema como não identificado.
-            fi
-            ;;
-    esac
-    fi
-
-    log "Sistema detetado: $DISTRO_NAME ($SYSTEM)" # Regista a distribuição identificada.
+    log "Sistema detetado: $DISTRO_NAME ($SYSTEM)"
 }
 
 # Atualiza os pacotes do sistema conforme a distribuição detetada.
