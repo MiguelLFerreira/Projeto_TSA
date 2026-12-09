@@ -7,7 +7,7 @@
 # ==========================================
 
 # Versão apresentada no cabeçalho do programa.
-VERSION="1.0"
+VERSION="1.1"
 # Caminho do ficheiro onde são guardadas as operações.
 LOG="$HOME/autoupdate.log"
 
@@ -39,21 +39,85 @@ header() {
     echo
 }
 
-# Identifica o gestor de sistema disponível para escolher os comandos adequados.
+# Identifica a distribuição pelo /etc/os-release e o gestor de pacotes utilizado.
 detect_system() {
-    if command -v rpm-ostree >/dev/null 2>&1; then
-        SYSTEM="ostree"
-    elif command -v dnf5 >/dev/null 2>&1; then
-        SYSTEM="fedora"
-    elif command -v dnf >/dev/null 2>&1; then
-        SYSTEM="fedora"
-    elif command -v apt >/dev/null 2>&1; then
-        SYSTEM="debian"
+    local os_name="" os_id="" os_like=""
+
+    if [[ -r /etc/os-release ]]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        os_name="${PRETTY_NAME:-${NAME:-Desconhecida}}"
+        os_id="${ID:-}"
+        os_like="${ID_LIKE:-}"
     else
-        SYSTEM="unknown"
+        os_name="Desconhecida"
     fi
 
-    log "Sistema detetado: $SYSTEM"
+    DISTRO_NAME="$os_name"
+
+    if command -v rpm-ostree >/dev/null 2>&1; then
+        SYSTEM="ostree"
+    case "$os_id|$os_like" in
+        *fedora*|*rhel*|*centos*|*rocky*|*almalinux*|*oracle*)
+            if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+                SYSTEM="fedora"
+            elif command -v yum >/dev/null 2>&1; then
+                SYSTEM="yum"
+            fi
+            ;;
+        *debian*|*ubuntu*|*linuxmint*|*pop*|*kali*)
+            SYSTEM="debian"
+            ;;
+        *arch*|*manjaro*|*endeavouros*|*artix*)
+            SYSTEM="arch"
+            ;;
+        *opensuse*|*suse*|*sles*)
+            SYSTEM="opensuse"
+            ;;
+        *alpine*)
+            SYSTEM="alpine"
+            ;;
+        *void*)
+            SYSTEM="void"
+            ;;
+        *gentoo*)
+            SYSTEM="gentoo"
+            ;;
+        *mageia*)
+            SYSTEM="mageia"
+            ;;
+        *solus*)
+            SYSTEM="solus"
+            ;;
+        *)
+            if command -v dnf5 >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
+                SYSTEM="fedora"
+            elif command -v yum >/dev/null 2>&1; then
+                SYSTEM="yum"
+            elif command -v apt >/dev/null 2>&1; then
+                SYSTEM="debian"
+            elif command -v pacman >/dev/null 2>&1; then
+                SYSTEM="arch"
+            elif command -v zypper >/dev/null 2>&1; then
+                SYSTEM="opensuse"
+            elif command -v apk >/dev/null 2>&1; then
+                SYSTEM="alpine"
+            elif command -v xbps-install >/dev/null 2>&1; then
+                SYSTEM="void"
+            elif command -v emerge >/dev/null 2>&1; then
+                SYSTEM="gentoo"
+            elif command -v urpmi >/dev/null 2>&1; then
+                SYSTEM="mageia"
+            elif command -v eopkg >/dev/null 2>&1; then
+                SYSTEM="solus"
+            else
+                SYSTEM="unknown"
+            fi
+            ;;
+    esac
+    fi
+
+    log "Sistema detetado: $DISTRO_NAME ($SYSTEM)"
 }
 
 # Atualiza os pacotes do sistema conforme a distribuição detetada.
@@ -73,10 +137,37 @@ update_system() {
                 sudo dnf upgrade --refresh -y
             fi
             ;;
+        yum)
+            sudo yum update -y
+            ;;
         debian)
             # Atualiza os índices de pacotes e instala as atualizações disponíveis.
             sudo apt update
             sudo apt upgrade -y
+            ;;
+        arch)
+            sudo pacman -Syu --noconfirm
+            ;;
+        opensuse)
+            sudo zypper refresh
+            sudo zypper update -y
+            ;;
+        alpine)
+            sudo apk update
+            sudo apk upgrade
+            ;;
+        void)
+            sudo xbps-install -Syu
+            ;;
+        gentoo)
+            sudo emerge --sync
+            sudo emerge --update --deep --newuse --ask=n @world
+            ;;
+        mageia)
+            sudo urpmi --auto-update
+            ;;
+        solus)
+            sudo eopkg upgrade -y
             ;;
         *)
             echo -e "${RED}Sistema não suportado.${NC}"
@@ -219,4 +310,3 @@ while true; do
     echo
     read -rp "Pressiona ENTER para continuar..."
 done
-
