@@ -3,31 +3,34 @@
 # ==========================================
 # AUTOUPDATE MANAGER
 # Atualizador automático do computador
+# Apresenta um menu para atualizar e diagnosticar o sistema.
 # ==========================================
 
+# Versão apresentada no cabeçalho do programa.
 VERSION="1.0"
+# Caminho do ficheiro onde são guardadas as operações.
 LOG="$HOME/autoupdate.log"
 
-# Cores
+# Códigos ANSI usados para colorir as mensagens no terminal.
 GREEN='\033[0;32m'
 RED='\033[0;31m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-# Verificar permissões
+# Impede a execução como root; os comandos administrativos usam sudo.
 if [[ $EUID -eq 0 ]]; then
     echo "Não executes esta aplicação como root."
     exit 1
 fi
 
-# Registar operações
+# Acrescenta uma mensagem com data e hora ao log e também a mostra no terminal.
 log() {
     echo "[$(date '+%d/%m/%Y %H:%M:%S')] $1" \
     | tee -a "$LOG"
 }
 
-# Título
+# Limpa o terminal e apresenta o título e a versão da aplicação.
 header() {
     clear
     echo "======================================"
@@ -36,7 +39,7 @@ header() {
     echo
 }
 
-# Detetar distribuição
+# Identifica o gestor de sistema disponível para escolher os comandos adequados.
 detect_system() {
     if command -v rpm-ostree >/dev/null 2>&1; then
         SYSTEM="ostree"
@@ -53,15 +56,17 @@ detect_system() {
     log "Sistema detetado: $SYSTEM"
 }
 
-# Atualizar sistema
+# Atualiza os pacotes do sistema conforme a distribuição detetada.
 update_system() {
     echo -e "${BLUE}[1] Atualizar sistema${NC}"
 
     case "$SYSTEM" in
         ostree)
+            # Em sistemas imutáveis, inicia uma atualização através do rpm-ostree.
             rpm-ostree upgrade
             ;;
         fedora)
+            # Prefere dnf5 quando disponível; caso contrário, utiliza dnf.
             if command -v dnf5 >/dev/null 2>&1; then
                 sudo dnf5 upgrade --refresh -y
             else
@@ -69,6 +74,7 @@ update_system() {
             fi
             ;;
         debian)
+            # Atualiza os índices de pacotes e instala as atualizações disponíveis.
             sudo apt update
             sudo apt upgrade -y
             ;;
@@ -81,11 +87,12 @@ update_system() {
     log "Atualização do sistema concluída."
 }
 
-# Atualizar Flatpak
+# Atualiza aplicações Flatpak quando o respetivo comando está instalado.
 update_flatpak() {
     echo -e "${BLUE}[2] Atualizar Flatpak${NC}"
 
     if command -v flatpak >/dev/null 2>&1; then
+        # A opção -y confirma automaticamente as operações de atualização.
         flatpak update -y
         log "Flatpak atualizado."
     else
@@ -93,11 +100,12 @@ update_flatpak() {
     fi
 }
 
-# Atualizar firmware
+# Atualiza o catálogo de firmware e instala atualizações compatíveis, se disponíveis.
 update_firmware() {
     echo -e "${BLUE}[3] Verificar firmware${NC}"
 
     if command -v fwupdmgr >/dev/null 2>&1; then
+        # Atualiza os metadados e, em seguida, executa a atualização do firmware.
         sudo fwupdmgr refresh --force
         sudo fwupdmgr update
         log "Verificação de firmware concluída."
@@ -106,7 +114,7 @@ update_firmware() {
     fi
 }
 
-# Limpeza
+# Remove dados de pacotes desnecessários usando as ferramentas da distribuição.
 clean_system() {
     echo -e "${BLUE}[4] Limpeza do sistema${NC}"
 
@@ -119,6 +127,7 @@ clean_system() {
             fi
             ;;
         debian)
+            # Remove dependências já não necessárias e limpa a cache local.
             sudo apt autoremove -y
             sudo apt autoclean
             ;;
@@ -130,7 +139,7 @@ clean_system() {
     log "Limpeza concluída."
 }
 
-# Diagnóstico
+# Mostra informações básicas do sistema, do armazenamento e dos gestores instalados.
 diagnostic() {
     echo -e "${BLUE}[5] Diagnóstico${NC}"
 
@@ -140,11 +149,13 @@ diagnostic() {
     echo "Utilizador: $USER"
     echo "Espaço disponível:"
 
+    # Apresenta o espaço utilizado e disponível na partição raiz.
     df -h /
 
     echo
     echo "Gestores de pacotes:"
 
+    # Lista apenas os comandos de gestão de pacotes que estão disponíveis.
     for cmd in rpm-ostree dnf5 dnf apt flatpak fwupdmgr; do
         if command -v "$cmd" >/dev/null 2>&1; then
             echo "[OK] $cmd"
@@ -152,7 +163,7 @@ diagnostic() {
     done
 }
 
-# Atualização completa
+# Pede confirmação e executa, por ordem, as tarefas de atualização e limpeza.
 full_update() {
     echo -e "${YELLOW}Iniciar atualização completa? (s/n)${NC}"
     read -r answer
@@ -163,6 +174,7 @@ full_update() {
 
     log "Início da atualização completa."
 
+    # Cada função trata a respetiva tarefa e regista o resultado no log.
     update_system
     update_flatpak
     update_firmware
@@ -175,9 +187,10 @@ full_update() {
     echo "Relatório: $LOG"
 }
 
-# Menu principal
+# Deteta o sistema uma vez antes de apresentar o menu interativo.
 detect_system
 
+# Mantém o menu disponível até o utilizador escolher a opção de saída.
 while true; do
     header
 
@@ -191,6 +204,7 @@ while true; do
     echo
     read -rp "Escolhe uma opção: " option
 
+    # Encaminha a opção escolhida para a tarefa correspondente.
     case "$option" in
         1) update_system ;;
         2) update_flatpak ;;
